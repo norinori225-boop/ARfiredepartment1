@@ -3,69 +3,177 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <title>清水町消防署 AR背景</title>
+  <title>清水町消防署 AR背景撮影</title>
   <style>
-    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#000; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif; }
-    #camera { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); background:#111; }
-    #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; touch-action:none; }
-    #card { position:relative; width:min(94vw, 1100px); aspect-ratio:3/2; border-radius:22px; overflow:hidden; box-shadow:0 22px 80px rgba(0,0,0,.55); transform: translate(var(--tx, 0px), var(--ty, 0px)) scale(var(--scale, 1)); transform-origin:center; }
-    #bg { width:100%; height:100%; object-fit:cover; display:block; }
-    .badge { position:absolute; left:4%; top:4%; padding:.45em .8em; border-radius:999px; background:rgba(200,0,0,.86); color:#fff; font-weight:800; letter-spacing:.05em; font-size:clamp(14px,2.5vw,28px); box-shadow:0 4px 16px rgba(0,0,0,.25); }
-    .caption { position:absolute; left:50%; bottom:5%; transform:translateX(-50%); width:86%; text-align:center; color:white; font-weight:900; font-size:clamp(18px,4vw,46px); text-shadow:0 3px 12px rgba(0,0,0,.75); letter-spacing:.05em; }
-    .siren { position:absolute; width:9%; aspect-ratio:1; border-radius:50%; background:radial-gradient(circle, rgba(255,255,255,.9) 0 12%, rgba(255,0,0,.9) 13% 45%, rgba(255,0,0,0) 46%); opacity:.2; animation: flash .9s infinite alternate; }
-    .siren.left { left:31%; top:54%; }
-    .siren.right { right:23%; top:54%; animation-delay:.45s; }
-    @keyframes flash { from { opacity:.15; transform:scale(.8); } to { opacity:.75; transform:scale(1.25); } }
-    #panel { position:fixed; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translateX(-50%); display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; z-index:10; }
-    button { border:0; border-radius:999px; padding:12px 16px; font-weight:800; background:rgba(255,255,255,.92); color:#222; box-shadow:0 4px 18px rgba(0,0,0,.25); }
+    html, body {
+      margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+      background:#000; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      touch-action:none;
+    }
+    #stage { position:fixed; inset:0; background:#000; }
+    #output { width:100%; height:100%; display:block; }
+    #video { display:none; }
+    #topbar {
+      position:fixed; left:50%; top:calc(12px + env(safe-area-inset-top)); transform:translateX(-50%);
+      z-index:10; color:#fff; background:rgba(0,0,0,.48); padding:8px 12px; border-radius:999px;
+      font-size:13px; backdrop-filter:blur(6px); white-space:nowrap;
+    }
+    #panel {
+      position:fixed; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+      display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; z-index:10; width:min(96vw, 720px);
+    }
+    button, label {
+      border:0; border-radius:999px; padding:12px 15px; font-weight:800; font-size:14px;
+      background:rgba(255,255,255,.93); color:#222; box-shadow:0 4px 18px rgba(0,0,0,.25);
+    }
     button.primary { background:#d60000; color:#fff; }
-    #help { position:fixed; top:calc(12px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); color:#fff; background:rgba(0,0,0,.45); padding:8px 12px; border-radius:999px; font-size:13px; z-index:10; backdrop-filter: blur(6px); }
-    #fallback { position:fixed; inset:0; display:none; align-items:center; justify-content:center; color:#fff; text-align:center; padding:24px; background:#111; z-index:20; line-height:1.8; }
+    button:disabled { opacity:.55; }
+    #rangeBox { display:flex; align-items:center; gap:6px; padding:8px 12px; border-radius:999px; background:rgba(255,255,255,.93); box-shadow:0 4px 18px rgba(0,0,0,.25); }
+    #rangeBox span { font-size:12px; font-weight:800; color:#222; }
+    input[type="range"] { width:88px; }
+    #fallback {
+      position:fixed; inset:0; display:none; align-items:center; justify-content:center; color:#fff; text-align:center;
+      padding:24px; background:#111; z-index:20; line-height:1.8;
+    }
+    #loading {
+      position:fixed; inset:0; display:flex; align-items:center; justify-content:center; color:white; z-index:5;
+      background:linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.55)); text-align:center; padding:24px; line-height:1.8;
+    }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js"></script>
 </head>
 <body>
-  <video id="camera" autoplay playsinline muted></video>
   <div id="stage">
-    <div id="card" aria-label="清水町消防署 AR背景">
-      <img id="bg" src="background.png" alt="清水町消防署のトミカ風消防署背景" />
-      <div class="badge">火の用心 119</div>
-      <div class="siren left"></div>
-      <div class="siren right"></div>
-      <div class="caption">清水町消防署へようこそ</div>
-    </div>
+    <canvas id="output"></canvas>
+    <video id="video" autoplay playsinline muted></video>
   </div>
-  <div id="help">背景を指で動かせます／＋−で大きさ調整</div>
+  <div id="loading">「開始」を押すとカメラが起動します。<br>人物だけを切り抜き、消防署背景の手前に表示します。</div>
+  <div id="topbar">被写体を明るい場所で写すと切り抜きが安定します</div>
   <div id="panel">
-    <button class="primary" id="startBtn">カメラ開始</button>
-    <button id="minusBtn">−</button>
-    <button id="plusBtn">＋</button>
-    <button id="resetBtn">リセット</button>
+    <button class="primary" id="startBtn">開始</button>
+    <button id="switchBtn" disabled>カメラ切替</button>
+    <button id="shotBtn" disabled>写真保存</button>
+    <div id="rangeBox"><span>被写体</span><input id="personScale" type="range" min="80" max="130" value="100"></div>
   </div>
-  <div id="fallback">カメラを起動できませんでした。<br>スマホのブラウザで開き、カメラ許可をオンにしてください。<br>GitHub Pages など HTTPS のURLで公開すると動作しやすくなります。</div>
+  <div id="fallback">カメラを起動できませんでした。<br>スマホのブラウザで開き、カメラ許可をオンにしてください。<br>GitHub PagesなどHTTPSのURLで公開してください。</div>
 <script>
-const video = document.getElementById('camera');
-const card = document.getElementById('card');
+const canvas = document.getElementById('output');
+const ctx = canvas.getContext('2d');
+const video = document.getElementById('video');
+const bg = new Image();
+bg.src = 'background.png';
 const startBtn = document.getElementById('startBtn');
+const switchBtn = document.getElementById('switchBtn');
+const shotBtn = document.getElementById('shotBtn');
 const fallback = document.getElementById('fallback');
-let scale = 1, tx = 0, ty = 0;
-function apply(){ card.style.setProperty('--scale', scale); card.style.setProperty('--tx', tx+'px'); card.style.setProperty('--ty', ty+'px'); }
+const loading = document.getElementById('loading');
+const personScale = document.getElementById('personScale');
+let stream = null;
+let facingMode = 'user';
+let running = false;
+let selfieSegmentation = null;
+let busy = false;
+
+function resizeCanvas(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(window.innerWidth * dpr);
+  canvas.height = Math.round(window.innerHeight * dpr);
+  canvas.style.width = window.innerWidth + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function drawCover(image, mirror=false, scale=1){
+  const cw = canvas.width, ch = canvas.height;
+  const iw = image.videoWidth || image.naturalWidth || image.width;
+  const ih = image.videoHeight || image.naturalHeight || image.height;
+  if(!iw || !ih) return;
+  const s = Math.max(cw/iw, ch/ih) * scale;
+  const w = iw*s, h = ih*s;
+  const x = (cw-w)/2, y = (ch-h)/2;
+  ctx.save();
+  if(mirror){ ctx.translate(cw, 0); ctx.scale(-1, 1); ctx.drawImage(image, x, y, w, h); }
+  else { ctx.drawImage(image, x, y, w, h); }
+  ctx.restore();
+}
+
+function onResults(results){
+  const mirror = facingMode === 'user';
+  const scale = Number(personScale.value) / 100;
+  ctx.save();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // 1. 人物映像を描画
+  drawCover(results.image, mirror, scale);
+
+  // 2. マスクで人物だけ残す
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.filter = 'blur(1.2px)';
+  drawCover(results.segmentationMask, mirror, scale);
+  ctx.filter = 'none';
+
+  // 3. 背景を後ろに敷く
+  ctx.globalCompositeOperation = 'destination-over';
+  drawCover(bg, false, 1);
+
+  ctx.restore();
+}
+
+async function setupSegmentation(){
+  selfieSegmentation = new SelfieSegmentation({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+  });
+  selfieSegmentation.setOptions({ modelSelection: 1, selfieMode: facingMode === 'user' });
+  selfieSegmentation.onResults(onResults);
+}
+
 async function startCamera(){
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'environment' }}, audio:false });
+    if(!selfieSegmentation) await setupSegmentation();
+    if(stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
     video.srcObject = stream;
-    startBtn.textContent = 'カメラ起動中';
-  }catch(e){ fallback.style.display = 'flex'; }
+    await video.play();
+    running = true;
+    startBtn.textContent = '起動中';
+    switchBtn.disabled = false;
+    shotBtn.disabled = false;
+    loading.style.display = 'none';
+    loop();
+  }catch(e){
+    console.error(e);
+    fallback.style.display = 'flex';
+  }
 }
+
+async function loop(){
+  if(!running || !selfieSegmentation) return;
+  if(!busy && video.readyState >= 2){
+    busy = true;
+    await selfieSegmentation.send({image: video});
+    busy = false;
+  }
+  requestAnimationFrame(loop);
+}
+
 startBtn.addEventListener('click', startCamera);
-document.getElementById('plusBtn').onclick = () => { scale = Math.min(2.4, scale + .1); apply(); };
-document.getElementById('minusBtn').onclick = () => { scale = Math.max(.45, scale - .1); apply(); };
-document.getElementById('resetBtn').onclick = () => { scale = 1; tx = 0; ty = 0; apply(); };
-let dragging=false, sx=0, sy=0, ox=0, oy=0;
-card.addEventListener('pointerdown', e => { dragging=true; sx=e.clientX; sy=e.clientY; ox=tx; oy=ty; card.setPointerCapture(e.pointerId); });
-card.addEventListener('pointermove', e => { if(!dragging) return; tx = ox + e.clientX - sx; ty = oy + e.clientY - sy; apply(); });
-card.addEventListener('pointerup', () => dragging=false);
-card.addEventListener('pointercancel', () => dragging=false);
-apply();
+switchBtn.addEventListener('click', async () => {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  if(selfieSegmentation) selfieSegmentation.setOptions({ modelSelection: 1, selfieMode: facingMode === 'user' });
+  await startCamera();
+});
+shotBtn.addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.download = 'shimizucho-firestation-ar.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+});
+
+bg.onload = () => { if(!running){ drawCover(bg, false, 1); } };
 </script>
 </body>
 </html>
